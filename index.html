@@ -58,7 +58,7 @@ body.face #sideRu{transform:rotate(180deg)}
 #guide{width:100%;background:var(--ink);color:var(--bg);border-radius:16px;padding:10px 14px;text-align:center;display:flex;flex-direction:column;gap:3px}
 #ctrl{width:100%;display:flex;align-items:center;gap:8px;justify-content:center;min-height:40px}
 #ctrl #status{flex:1}
-#resetBtn{flex:none;min-height:40px;padding:0 14px;border-radius:999px;background:light-dark(#e4e2dc,#262830);font-size:14px;font-weight:700}
+#ctrl .sm{flex:none;min-height:40px;padding:0 14px;border-radius:999px;background:light-dark(#e4e2dc,#262830);font-size:14px;font-weight:700}
 #guide b{font-size:15px;line-height:1.35;word-break:keep-all}
 #guide span{font-size:12.5px;opacity:.8;line-height:1.3}
 .card{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;cursor:pointer}
@@ -90,7 +90,7 @@ body.live #startBtn{background:light-dark(#e4e2dc,#262830);color:var(--ink);font
  </div>
  <div class="center">
   <div id="guide"><b>자기 나라 칸을 한 번 누르고 말하세요. 다 말한 뒤 한 번 더 누르면 상대방 언어로 번역됩니다.</b><span lang="ru">Нажмите на свой блок и говорите. Нажмите ещё раз — и перевод появится у собеседника.</span></div>
-  <div id="ctrl"><p id="status"></p><button id="resetBtn">↺ 초기화 · Сброс</button></div>
+  <div id="ctrl"><p id="status"></p><button id="readBtn" class="sm" aria-pressed="false">🔇 읽기 꺼짐</button><button id="resetBtn" class="sm">↺ 초기화 · Сброс</button></div>
  </div>
  <div class="side" id="sideKo">
   <section class="card" id="cardKo" data-lang="ko">
@@ -190,7 +190,7 @@ async function translate(text,from){
 }
 
 // ---------- speech out ----------
-let readAloud=true;
+let readAloud=false;
 function voiceFor(lang){const vs=speechSynthesis.getVoices();return vs.find(v=>v.lang.replace('_','-').toLowerCase().startsWith(lang))}
 function speak(text,lang){
   return new Promise(res=>{
@@ -200,28 +200,39 @@ function speak(text,lang){
   });
 }
 
-// ---------- 톡 눌러 말하기 → 다시 톡 누르면 번역 (아이폰에서 가장 안정적인 방식) ----------
+// ---------- 톡 눌러 말하기 → 다시 톡 누르면 번역 (마이크 하나를 차례대로 사용) ----------
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null,active=null,acc='',cur='',unlocked=false,liveBusy=false,liveSent='',liveTimer=null,restarts=0,gotSound=false;
+let R=null,running=false,sessLang=null,active=null,pendingFinish=null,acc='',cur='',restarts=0,gotSound=false,unlocked=false,liveBusy=false,liveSent='',liveTimer=null,watch=null;
 function status(t){$('status').textContent=t}
 const PRESS={ko:['눌러서 말하기','다 말하면 한 번 더 누르기'],ru:['Нажмите','Нажмите ещё раз']};
 function setHold(lang,on){$(lang==='ru'?'cardRu':'cardKo').classList.toggle('hold',on);$(lang==='ru'?'pressRu':'pressKo').textContent=PRESS[lang][on?1:0]}
 const other=l=>l==='ko'?'ru':'ko';
 const spoken=()=>(acc+' '+cur).replace(/\s+/g,' ').trim();
-const ERR={'not-allowed':'마이크가 막혀 있어요. 설정 › 앱 › Safari › 마이크를 「허용」으로 하고, 사파리를 완전히 닫았다 다시 열어 주세요.','service-not-allowed':'음성 인식이 꺼져 있어요. 설정 › 일반 › 키보드 › 받아쓰기를 켜 주세요.','audio-capture':'마이크를 다른 앱이 쓰고 있어요. 통화나 녹음 앱을 끄고 다시 눌러 주세요.','network':'인터넷 연결이 약해서 말을 못 알아들었어요. 다시 눌러 주세요.'};
-function startRec(lang){
-  const r=new SR();rec=r;r.lang=lang==='ru'?'ru-RU':'ko-KR';r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
-  let base=acc;
-  r.onaudiostart=()=>{gotSound=true;if(active===lang)status(lang==='ru'?'Слушаю… говорите':'듣고 있어요… 말씀하세요')};
-  r.onstart=()=>{gotSound=true;if(active===lang)status(lang==='ru'?'Слушаю… говорите':'듣고 있어요… 말씀하세요')};
-  r.onresult=ev=>{let s='';for(const x of ev.results)s+=x[0].transcript;cur=s;gotSound=true;showPartial(lang,spoken());scheduleLive(lang)};
-  r.onerror=ev=>{if(ev.error==='no-speech'||ev.error==='aborted')return;status(ERR[ev.error]||('듣기 오류: '+ev.error));if(ev.error==='not-allowed'||ev.error==='service-not-allowed'||ev.error==='audio-capture'){active=null;setHold(lang,false)}};
-  r.onend=()=>{
-    if(rec!==r)return;rec=null;acc=spoken();cur='';
-    if(active===lang&&restarts<20){restarts++;setTimeout(()=>{if(active===lang){try{startRec(lang)}catch(x){}}},120)} // 아이폰이 혼자 멈추면 이어서 듣기
-    else if(active!==lang)finish(lang);
+const LISTEN={ko:'듣고 있어요… 말씀하세요',ru:'Слушаю… говорите'};
+const ERR={'not-allowed':'마이크가 막혀 있어요. 설정 › 앱 › Safari › 마이크를 「허용」으로 하고, 사파리를 완전히 닫았다 다시 열어 주세요.','service-not-allowed':'음성 인식이 꺼져 있어요. 설정 › 일반 › 키보드 › 받아쓰기를 켜 주세요.','audio-capture':'마이크를 다른 앱이 쓰고 있어요. 통화나 녹음 앱을 끄고 다시 눌러 주세요.','network':'인터넷이 약해서 말을 못 알아들었어요. 다시 눌러 주세요.'};
+function getR(){
+  if(R)return R;
+  R=new SR();R.interimResults=true;R.continuous=true;R.maxAlternatives=1;
+  R.onstart=()=>{gotSound=true;clearTimeout(watch);if(active&&active===sessLang)status(LISTEN[sessLang])};
+  R.onresult=ev=>{let s='';for(const x of ev.results)s+=x[0].transcript;cur=s;gotSound=true;
+    if(active===sessLang){showPartial(sessLang,spoken());scheduleLive(sessLang)}};
+  R.onerror=ev=>{if(ev.error==='no-speech'||ev.error==='aborted')return;status(ERR[ev.error]||('듣기 오류: '+ev.error));
+    if(ev.error==='not-allowed'||ev.error==='service-not-allowed'||ev.error==='audio-capture'){if(active)setHold(active,false);active=null}};
+  R.onend=()=>{
+    running=false;clearTimeout(watch);const l=sessLang;acc=spoken();cur='';
+    if(pendingFinish===l){pendingFinish=null;const t=acc;acc='';finish(l,t)}
+    if(active){
+      if(active!==l){acc='';cur='';restarts=0}else restarts++;
+      if(restarts<20)setTimeout(()=>{if(active&&!running)startSession(active)},250);
+    }
   };
-  r.start();
+  return R;
+}
+function startSession(lang){
+  const r=getR();sessLang=lang;r.lang=lang==='ru'?'ru-RU':'ko-KR';gotSound=false;
+  try{r.start();running=true}catch(x){running=false;status('마이크를 켜지 못했어요. 한 번 더 눌러 끄고 다시 눌러 주세요.');return}
+  clearTimeout(watch);
+  watch=setTimeout(()=>{if(active===lang&&!gotSound){status('마이크가 늦게 켜지고 있어요… 잠시만요');try{r.abort()}catch(x){}}},2500); // 안 켜지면 다시 켜기
 }
 function scheduleLive(lang){ // 말하는 동안 상대방 칸에 미리 번역
   if(liveTimer)return;
@@ -234,25 +245,25 @@ function scheduleLive(lang){ // 말하는 동안 상대방 칸에 미리 번역
 }
 function begin(lang){
   if(!SR){status('이 브라우저는 말을 못 들어요. 아이폰은 사파리로 열어 주세요.');return}
-  if(!unlocked){try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(x){}unlocked=true}
-  try{speechSynthesis.cancel()}catch(x){}
-  if(rec){const o=rec;rec=null;o.onend=null;o.onresult=null;try{o.abort()}catch(x){}}
-  active=lang;acc='';cur='';liveSent='';restarts=0;gotSound=false;
-  setHold(lang,true);showPartial(lang,'…');status(lang==='ru'?'Включаю микрофон…':'마이크 켜는 중…');
-  try{startRec(lang)}catch(x){active=null;setHold(lang,false);status('마이크를 켜지 못했어요. 다시 눌러 주세요. ('+x.message+')')}
-  setTimeout(()=>{if(active===lang&&!gotSound)status('마이크가 안 켜졌어요. 한 번 더 눌러 끈 뒤 다시 눌러 보세요.')},3000);
+  let wasSpeaking=false;try{wasSpeaking=speechSynthesis.speaking;speechSynthesis.cancel()}catch(x){}
+  if(readAloud&&!unlocked){try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(x){}unlocked=true}
+  active=lang;liveSent='';setHold(lang,true);showPartial(lang,'…');status(lang==='ru'?'Включаю микрофон…':'마이크 켜는 중…');
+  if(running)return; // 이전 말이 끝나는 대로 이어서 켜져요
+  acc='';cur='';restarts=0;
+  if(wasSpeaking)setTimeout(()=>{if(active===lang&&!running)startSession(lang)},500);else startSession(lang);
 }
 function end(lang){
   if(active!==lang)return;
-  active=null;setHold(lang,false);status('');
-  const r=rec;
-  if(r)setTimeout(()=>{try{r.stop()}catch(x){rec=null;finish(lang)}},900);else finish(lang);
-  setTimeout(()=>{if(rec===r&&r){rec=null;try{r.abort()}catch(x){}finish(lang)}},3500); // 아이폰이 끝 신호를 안 줄 때 대비
+  active=null;setHold(lang,false);status(lang==='ru'?'Перевожу…':'번역하는 중…');
+  if(running){
+    pendingFinish=lang;
+    setTimeout(()=>{if(pendingFinish===lang&&running){try{R.stop()}catch(x){}}},900);
+    setTimeout(()=>{if(pendingFinish===lang){try{R.abort()}catch(x){}}},3500);
+    setTimeout(()=>{if(pendingFinish===lang){pendingFinish=null;running=false;const t=spoken();acc='';cur='';finish(lang,t)}},5000);
+  }else{const t=spoken();acc='';cur='';finish(lang,t)}
 }
-let finishing=false;
-function finish(lang){
-  if(finishing)return;finishing=true;setTimeout(()=>finishing=false,300);
-  const t=spoken();acc='';cur='';partials[lang]=null;
+function finish(lang,t){
+  partials[lang]=null;
   if(t)handle(t,lang);
   else{partials[other(lang)]=null;renderAll();status(lang==='ru'?'Ничего не услышал. Нажмите и говорите ещё раз.':'아무 말도 못 들었어요. 다시 눌러서 말해 주세요.')}
 }
@@ -267,7 +278,8 @@ async function handle(text,from){
     let tr;try{tr=await translate(text,from)}catch(e1){await new Promise(r=>setTimeout(r,900));tr=await translate(text,from)}
     line[to]=tr;partials[to]=null;renderAll();
     try{$('pronRu').textContent='대략 읽는 법: '+hangul(line.ru)}catch(x){}
-    status('');speak(tr,to);
+    if(!active)status('');
+    if(readAloud&&!active)speak(tr,to);
   }catch(e){
     partials[to]=null;line[to]=to==='ru'?'(Не получилось перевести)':'(번역이 안 됐어요 — 다시 말해 주세요)';renderAll();
     status('번역 서버에 연결이 안 돼요. 와이파이나 데이터를 확인해 주세요. ('+(e&&e.message||'')+')');
@@ -281,15 +293,16 @@ for(const [id,lang] of [['cardRu','ru'],['cardKo','ko']]){
   });
   $(id).addEventListener('contextmenu',e=>e.preventDefault());
 }
+$('readBtn').addEventListener('click',e=>{readAloud=!readAloud;e.currentTarget.setAttribute('aria-pressed',readAloud);e.currentTarget.textContent=readAloud?'🔈 읽기 켜짐':'🔇 읽기 꺼짐';if(!readAloud)try{speechSynthesis.cancel()}catch(x){}});
 $('resetBtn').addEventListener('click',()=>{
-  const o=rec;rec=null;active=null;acc='';cur='';liveSent='';
-  if(o){o.onend=null;o.onresult=null;o.onerror=null;try{o.abort()}catch(x){}}
+  active=null;pendingFinish=null;acc='';cur='';liveSent='';
+  if(running){try{R.abort()}catch(x){}}
   clearTimeout(liveTimer);liveTimer=null;liveBusy=false;
   try{speechSynthesis.cancel()}catch(x){}
   setHold('ko',false);setHold('ru',false);
   lines=[];partials.ko=null;partials.ru=null;
   $('cardRu').classList.remove('fresh');$('cardKo').classList.remove('fresh');$('pronRu').textContent='';
-  renderAll();status('처음부터 다시 시작해요 · Начинаем заново');setTimeout(()=>status(''),2000);
+  renderAll();status('처음부터 다시 시작해요 · Начинаем заново');setTimeout(()=>{if(!active)status('')},2000);
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&active)end(active)});
 renderAll();
