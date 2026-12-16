@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Привет 통역">
+<title>Привет 통역</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;800&family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f1ed,#121318);--card:light-dark(#ffffff,#1e2027);--ink:light-dark(#141418,#f1f0ec);--soft:light-dark(#6b6a72,#a3a2aa);--line:light-dark(#e2e0da,#2e3038);--box:light-dark(#f7f6f2,#16171d);--kred:#CD2E3A;--kblue:#0047A0;--rblue:#0039A6;--rred:#D52B1E}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Onest","Noto Sans KR",system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+button{font:inherit;cursor:pointer;border:0;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#app{height:100dvh;display:flex;flex-direction:column;max-width:900px;margin:0 auto;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;gap:6px;padding:8px 12px}
+header h1{font:800 17px/1 "Onest",sans-serif;margin:0;flex:1;white-space:nowrap}
+.tg{min-height:38px;padding:0 11px;border-radius:999px;background:light-dark(#e4e2dc,#262830);font-size:13px;font-weight:600;white-space:nowrap}
+.tg[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+main{flex:1;display:flex;flex-direction:column;gap:8px;padding:2px 12px 6px;overflow:hidden}
+.side{flex:1 1 0;display:flex;flex-direction:column;gap:6px;transition:transform .4s;min-height:0}
+body.face #sideRu{transform:rotate(180deg)}
+.ttl{margin:0;text-align:center;font-weight:800;font-size:15px;line-height:1.3;padding:0 6px}
+#sideRu .ttl{color:var(--rblue)}#sideKo .ttl{color:var(--kred)}
+.card{flex:1 1 0;display:flex;gap:12px;background:var(--card);border-radius:20px;padding:12px;border:2px solid var(--line);transition:border-color .3s,box-shadow .3s;overflow:hidden}
+#cardRu{--c:var(--rblue)}#cardKo{--c:var(--kred)}
+.card.fresh{border-color:var(--c)}
+.card.listen{border-color:var(--c);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 22%,transparent)}
+.flagcol{flex:none;display:flex;flex-direction:column;align-items:center;gap:5px;width:72px}
+.flag{width:72px;height:48px;border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px #0003,0 3px 10px #0002}
+.flag svg{width:100%;height:100%;display:block}
+.flagcol b{font-size:14px}
+.flagcol small{font-size:12px;color:var(--soft)}
+.mic{display:none;margin-top:4px;font-size:12px;font-weight:700;color:#fff;background:var(--c);border-radius:999px;padding:3px 8px;text-align:center;line-height:1.2;animation:pulse 1.4s infinite}
+.card.listen .mic{display:block}
+@keyframes pulse{50%{opacity:.55}}
+.box{flex:1;display:flex;flex-direction:column;border-radius:14px;background:var(--box);padding:10px 12px;overflow:hidden}
+.tag{font-size:12px;font-weight:600;color:var(--soft);display:flex;gap:6px;align-items:center;min-height:18px;flex-wrap:wrap}
+.tag em{font-style:normal;color:#fff;background:var(--c);border-radius:999px;padding:1px 8px}
+.txt{flex:1;overflow:hidden;font-weight:600;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;padding-top:4px}
+.txt.ph{color:var(--soft);font-weight:400}
+.pron{font-size:14px;font-weight:600;color:var(--rblue);margin-top:2px}
+.pron:empty{display:none}
+.center{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+#startBtn{width:min(100%,380px);min-height:60px;border-radius:20px;background:var(--ink);color:var(--bg);font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:10px}
+#startBtn i{width:12px;height:12px;border-radius:50%;background:var(--kred);box-shadow:16px 0 0 var(--rblue);margin-right:16px}
+body.live #startBtn{background:light-dark(#e4e2dc,#262830);color:var(--ink);font-size:17px;min-height:48px}
+#status{font-size:13px;color:var(--soft);text-align:center;margin:0;min-height:18px}
+#hint{font-size:12px;color:var(--soft);text-align:center;margin:0;padding:0 12px 8px}
+@media(max-width:460px){.flagcol{width:58px}.flag{width:58px;height:39px}.card{gap:8px;padding:9px}.ttl{font-size:13.5px}header h1{font-size:15px}.tg{padding:0 9px;font-size:12px;min-height:36px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <h1>Привет 통역</h1>
+  <button class="tg" id="faceBtn" aria-pressed="false">마주보기</button>
+  <button class="tg" id="autoBtn" aria-pressed="true">소리로 읽기</button>
+</header>
+<main>
+ <div class="side" id="sideRu">
+  <p class="ttl" lang="ru">Приложение-переводчик для Галины Сергеевны Переславцевой</p>
+  <section class="card" id="cardRu" data-lang="ru">
+    <div class="flagcol"><div class="flag" id="flagRu" role="img" aria-label="러시아 국기"></div><b>Россия</b><small>러시아어</small><div class="mic">Слушаю…</div></div>
+    <div class="box">
+      <div class="tag" id="tagRu">По-русски</div>
+      <div class="txt ph" id="txtRu" lang="ru">Здравствуйте! Говорите — я переведу.</div>
+      <div class="pron" id="pronRu"></div>
+    </div>
+  </section>
+ </div>
+ <div class="center">
+  <button id="startBtn"><i></i>대화 시작하기</button>
+  <p id="status"></p>
+ </div>
+ <div class="side" id="sideKo">
+  <section class="card" id="cardKo" data-lang="ko">
+    <div class="flagcol"><div class="flag" id="flagKo" role="img" aria-label="대한민국 태극기"></div><b>대한민국</b><small>한국어</small><div class="mic">듣는 중…</div></div>
+    <div class="box">
+      <div class="tag" id="tagKo">한국어</div>
+      <div class="txt ph" id="txtKo">「대화 시작하기」를 누르고 그냥 말하세요.</div>
+    </div>
+  </section>
+  <p class="ttl">기원이 여자친구 '리나'를 위한 통역어플</p>
+ </div>
+</main>
+<p id="hint">한 사람이 말하면 다음은 상대방 차례로 넘어가요. 차례가 틀리면 말할 사람의 국기 칸을 톡 누르세요.</p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+
+// ---------- flags ----------
+const tri=(rot,pat)=>{const ys=[-4,-1,2];return `<g transform="rotate(${rot}) translate(0,-22)">`+pat.map((s,i)=>s?`<rect x="-6" y="${ys[i]}" width="12" height="2"/>`:`<rect x="-6" y="${ys[i]}" width="5.5" height="2"/><rect x="0.5" y="${ys[i]}" width="5.5" height="2"/>`).join('')+'</g>'};
+$('flagRu').innerHTML=`<svg viewBox="0 0 9 6"><rect width="9" height="2" fill="#fff"/><rect y="2" width="9" height="2" fill="#0039A6"/><rect y="4" width="9" height="2" fill="#D52B1E"/></svg>`;
+$('flagKo').innerHTML=`<svg viewBox="-36 -24 72 48"><rect x="-36" y="-24" width="72" height="48" fill="#fff"/><g transform="rotate(33.69)"><circle r="12" fill="#0047A0"/><path d="M-12 0a12 12 0 0 1 24 0z" fill="#CD2E3A"/><circle cx="-6" r="6" fill="#CD2E3A"/><circle cx="6" r="6" fill="#0047A0"/></g><g fill="#000">${tri(-56.31,[1,1,1])}${tri(56.31,[0,1,0])}${tri(-123.69,[1,0,1])}${tri(123.69,[0,0,0])}</g></svg>`;
+
+// ---------- Russian → Hangul (대략 읽는 법) ----------
+const L={'ㄱ':0,'ㄴ':2,'ㄷ':3,'ㄹ':5,'ㅁ':6,'ㅂ':7,'ㅅ':9,'ㅇ':11,'ㅈ':12,'ㅉ':13,'ㅊ':14,'ㅋ':15,'ㅌ':16,'ㅍ':17,'ㅎ':18};
+const V={'ㅏ':0,'ㅑ':2,'ㅓ':4,'ㅔ':5,'ㅖ':7,'ㅗ':8,'ㅛ':12,'ㅜ':13,'ㅠ':17,'ㅡ':18,'ㅢ':19,'ㅣ':20};
+const T={'ㄱ':1,'ㄴ':4,'ㄹ':8,'ㅁ':16};
+const syl=(l,v,t=0)=>String.fromCharCode(0xAC00+(L[l]*21+V[v])*28+t);
+const CON={б:'ㅂ',в:'ㅂ',г:'ㄱ',д:'ㄷ',ж:'ㅈ',з:'ㅈ',к:'ㅋ',л:'ㄹ',м:'ㅁ',н:'ㄴ',п:'ㅍ',р:'ㄹ',с:'ㅅ',т:'ㅌ',ф:'ㅍ',х:'ㅎ',ц:'ㅉ',ч:'ㅊ',ш:'ㅅ',щ:'ㅅ'};
+const VOW={а:'ㅏ',о:'ㅗ',у:'ㅜ',ы:'ㅢ',э:'ㅔ',и:'ㅣ',е:'ㅔ',ё:'ㅛ',ю:'ㅠ',я:'ㅑ'};
+const IOT={е:'ㅖ',ё:'ㅛ',ю:'ㅠ',я:'ㅑ'};
+const SOFT={ш:1,щ:1};const SV={ㅏ:'ㅑ',ㅗ:'ㅛ',ㅜ:'ㅠ',ㅔ:'ㅖ'};
+function hangul(text){
+  return text.toLowerCase().replace(/[а-яё]+/g,w=>{
+    let out=[];const ch=[...w];
+    const tail=()=>out.length?out[out.length-1]:null;
+    for(let i=0;i<ch.length;i++){
+      const c=ch[i],n=ch[i+1];
+      if(c==='ь'||c==='ъ')continue;
+      if(VOW[c]){
+        const prevV=i===0||VOW[ch[i-1]]||ch[i-1]==='ь'||ch[i-1]==='ъ';
+        out.push(syl('ㅇ',prevV&&IOT[c]?IOT[c]:VOW[c]));continue;
+      }
+      if(c==='й'){out.push('이');continue}
+      const l=CON[c];if(!l)continue;
+      if(n&&VOW[n]){if(c==='л'){const t=tail(),tc=t&&t.charCodeAt(0)-0xAC00;if(t&&tc>=0&&tc%28===0)out[out.length-1]=String.fromCharCode(t.charCodeAt(0)+8)}
+        let v=VOW[n];if(SOFT[c]&&SV[v])v=SV[v];if(c==='ч'||c==='щ'||c==='ш'){if(v==='ㅣ')v='ㅣ'}
+        out.push(syl(l,v));i++;continue}
+      // no vowel after: try batchim
+      const t=tail();const tc=t&&t.charCodeAt(0)-0xAC00;
+      const bat={н:'ㄴ',м:'ㅁ',л:'ㄹ',к:'ㄱ',р:'ㄹ'}[c];
+      if(bat&&t&&tc>=0&&tc%28===0&&!(n&&(n==='л'||n==='р'))&&c!=='р'){out[out.length-1]=String.fromCharCode(t.charCodeAt(0)+T[bat]);continue}
+      if(c==='р'&&t&&tc>=0&&tc%28===0&&!n){out.push('르');continue}
+      out.push(SOFT[c]&&c!=='ж'?syl(l,'ㅣ'):syl(l,'ㅡ'));
+    }
+    return out.join('');
+  });
+}
+
+// ---------- fit text ----------
+function fit(el){let s=el.classList.contains('ph')?20:44;el.style.fontSize=s+'px';while(s>14&&el.scrollHeight>el.clientHeight+1){s-=2;el.style.fontSize=s+'px'}}
+const refit=()=>{fit($('txtRu'));fit($('txtKo'))};
+{const ro=new ResizeObserver(refit);ro.observe($('cardRu'));ro.observe($('cardKo'))}
+
+function setTag(id,badge,text){const t=$(id);t.textContent='';if(badge){const e=document.createElement('em');e.textContent=badge;t.append(e)}t.append(document.createTextNode(text))}
+function showLine(lang,text,ph){const el=$(lang==='ru'?'txtRu':'txtKo');el.textContent=text;el.classList.toggle('ph',!!ph);fit(el)}
+
+// ---------- translate (Google, free endpoint) ----------
+async function translate(text,from){
+  const to=from==='ko'?'ru':'ko';
+  const url=`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${from}&tl=${to}&dt=t&q=${encodeURIComponent(text)}`;
+  const r=await fetch(url);if(!r.ok)throw new Error('http '+r.status);
+  const d=await r.json();return d[0].map(x=>x[0]).join('');
+}
+
+// ---------- speech out ----------
+let readAloud=true;try{readAloud=localStorage.getItem('privet-read')!=='0'}catch(e){}
+$('autoBtn').setAttribute('aria-pressed',readAloud);
+function voiceFor(lang){const vs=speechSynthesis.getVoices();return vs.find(v=>v.lang.replace('_','-').toLowerCase().startsWith(lang))}
+function speak(text,lang){
+  return new Promise(res=>{
+    if(!readAloud||!('speechSynthesis' in window)||!text)return res();
+    try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const v=voiceFor(lang);if(v)u.voice=v;u.lang=lang==='ru'?'ru-RU':'ko-KR';u.rate=lang==='ru'?0.9:1;
+      let done=false;const fin=()=>{if(!done){done=true;res()}};u.onend=fin;u.onerror=fin;setTimeout(fin,Math.min(20000,1500+text.length*140));speechSynthesis.speak(u)}catch(e){res()}
+  });
+}
+
+// ---------- listening ----------
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let live=false,turn='ko',rec=null,busy=false,heard='';
+function mark(){$('cardRu').classList.toggle('listen',live&&!busy&&turn==='ru');$('cardKo').classList.toggle('listen',live&&!busy&&turn==='ko')}
+function status(t){$('status').textContent=t}
+function listen(){
+  if(!live||busy)return;
+  try{rec&&rec.abort()}catch(e){}
+  rec=new SR();rec.lang=turn==='ru'?'ru-RU':'ko-KR';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+  heard='';const myTurn=turn;
+  rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;heard=s;showLine(myTurn,s);setTag(myTurn==='ru'?'tagRu':'tagKo','말하는 중',myTurn==='ru'?' По-русски':' 한국어')};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){live=false;document.body.classList.remove('live');$('startBtn').lastChild.textContent='대화 시작하기';status('마이크를 허용해 주세요. 설정 › Safari › 마이크, 그리고 설정 › Siri(또는 키보드 › 받아쓰기)를 켜 주세요.');mark()}};
+  rec.onend=()=>{rec=null;if(!live)return;const t=heard.trim();if(t)handle(t,myTurn);else setTimeout(listen,150)};
+  try{rec.start();mark();status(turn==='ru'?'Говорите по-русски…':'한국어로 말씀하세요…')}catch(e){setTimeout(listen,400)}
+}
+async function handle(text,from){
+  busy=true;mark();
+  const other=from==='ko'?'ru':'ko';
+  showLine(from,text);
+  setTag(from==='ru'?'tagRu':'tagKo','말한 내용',from==='ru'?' По-русски':' 한국어');
+  showLine(other,other==='ru'?'Перевожу…':'번역 중…',true);
+  $('cardRu').classList.toggle('fresh',other==='ru');$('cardKo').classList.toggle('fresh',other==='ko');
+  status('번역 중… · Перевожу…');
+  try{
+    const tr=await translate(text,from);
+    showLine(other,tr);
+    setTag(other==='ru'?'tagRu':'tagKo','번역됨',other==='ru'?' 한국어 → 러시아어':' 러시아어 → 한국어');
+    $('pronRu').textContent='대략 읽는 법: '+hangul(other==='ru'?tr:text);
+    status('');
+    await speak(tr,other);
+    turn=other;
+  }catch(e){
+    showLine(other,other==='ru'?'Не получилось. Повторите, пожалуйста.':'번역이 안 됐어요. 다시 말해 주세요.',true);
+    status('인터넷 연결을 확인해 주세요.');
+  }
+  busy=false;listen();
+}
+
+// ---------- controls ----------
+$('startBtn').onclick=()=>{
+  if(!SR){status('이 브라우저는 듣기를 못 해요. 아이폰은 사파리로 열어 주세요.');return}
+  live=!live;document.body.classList.toggle('live',live);
+  $('startBtn').lastChild.textContent=live?'대화 멈추기':'대화 시작하기';
+  if(live){
+    try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}
+    showLine('ko','말씀하세요. 러시아어로 바꿔 드릴게요.',true);showLine('ru','Говорите — я переведу на корейский.',true);
+    listen();
+  }else{try{rec&&rec.abort()}catch(e){}speechSynthesis.cancel();status('');mark()}
+};
+for(const id of ['cardRu','cardKo'])$(id).onclick=()=>{turn=$(id).dataset.lang;if(live&&!busy){listen()}mark()};
+$('faceBtn').onclick=e=>{const on=document.body.classList.toggle('face');e.currentTarget.setAttribute('aria-pressed',on)};
+$('autoBtn').onclick=e=>{readAloud=!readAloud;e.currentTarget.setAttribute('aria-pressed',readAloud);try{localStorage.setItem('privet-read',readAloud?'1':'0')}catch(x){}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&live){try{rec&&rec.abort()}catch(e){}}else if(live)listen()});
+if(!SR)status('아이폰은 사파리로 열어 주세요.');
+refit();
+}
+</script>
+</body>
+</html>
