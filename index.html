@@ -169,12 +169,21 @@ function renderBox(lang){
 function renderAll(){renderBox('ru');renderBox('ko')}
 function showPartial(lang,text){partials[lang]=text||null;renderBox(lang)}
 
-// ---------- translate (Google, free endpoint) ----------
+// ---------- translate: 서버 3곳을 차례로 시도 ----------
+function withTimeout(p,ms){return Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))])}
+const SERVERS=[
+  async(q,sl,tl)=>{const r=await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(q)}`);if(!r.ok)throw new Error('g'+r.status);const d=await r.json();return d[0].map(x=>x[0]).join('')},
+  async(q,sl,tl)=>{const r=await fetch(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${tl}&q=${encodeURIComponent(q)}`);if(!r.ok)throw new Error('d'+r.status);const d=await r.json();const t=Array.isArray(d)?(Array.isArray(d[0])?d[0][0]:d[0]):(d.sentences||[]).map(s=>s.trans||'').join('');if(!t)throw new Error('d-empty');return t},
+  async(q,sl,tl)=>{const r=await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=${sl}|${tl}`);if(!r.ok)throw new Error('m'+r.status);const d=await r.json();const t=d&&d.responseData&&d.responseData.translatedText;if(!t||d.responseStatus>=400)throw new Error('m-'+d.responseStatus);return t}
+];
+let goodServer=0;
 async function translate(text,from){
-  const to=from==='ko'?'ru':'ko';
-  const url=`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${from}&tl=${to}&dt=t&q=${encodeURIComponent(text)}`;
-  const r=await fetch(url);if(!r.ok)throw new Error('http '+r.status);
-  const d=await r.json();return d[0].map(x=>x[0]).join('');
+  const to=from==='ko'?'ru':'ko';let last;
+  for(let k=0;k<SERVERS.length;k++){
+    const i=(goodServer+k)%SERVERS.length;
+    try{const t=await withTimeout(SERVERS[i](text,from,to),6000);if(t&&t.trim()){goodServer=i;return t.trim()}}catch(e){last=e}
+  }
+  throw last||new Error('fail');
 }
 
 // ---------- speech out ----------
@@ -212,11 +221,11 @@ function startRec(lang){
 function scheduleLive(lang){ // 말하는 동안 상대방 칸에 바로바로 번역
   if(liveTimer)return;
   liveTimer=setTimeout(async()=>{liveTimer=null;
-    const t=spoken();if(!t||t===liveSent||liveBusy||active!==lang)return;
+    const t=spoken();if(!t||t===liveSent||liveBusy||active!==lang||t.length-liveSent.length<4)return;
     liveBusy=true;liveSent=t;
     try{const tr=await translate(t,lang);if(active===lang)showPartial(other(lang),tr)}catch(x){}
     liveBusy=false;if(active===lang&&spoken()!==liveSent)scheduleLive(lang);
-  },700);
+  },1300);
 }
 function begin(lang){
   if(!SR){status('이 브라우저는 듣기를 못 해요. 아이폰은 사파리로 열어 주세요.');return}
@@ -246,13 +255,13 @@ async function handle(text,from){
   renderAll();
   $('cardRu').classList.toggle('fresh',to==='ru');$('cardKo').classList.toggle('fresh',to==='ko');
   try{
-    const tr=await translate(text,from);
+    let tr;try{tr=await translate(text,from)}catch(e1){await new Promise(r=>setTimeout(r,900));tr=await translate(text,from)}
     line[to]=tr;partials[to]=null;renderAll();saveLines();
-    $('pronRu').textContent='대략 읽는 법: '+hangul(line.ru);
+    try{$('pronRu').textContent='대략 읽는 법: '+hangul(line.ru)}catch(x){}
     status('');speak(tr,to);
   }catch(e){
     partials[to]=null;line[to]=to==='ru'?'(Не получилось перевести)':'(번역이 안 됐어요 — 다시 말해 주세요)';renderAll();
-    status('인터넷 연결을 확인해 주세요.');
+    status('번역 서버에 연결이 안 돼요. 와이파이나 데이터를 확인하고 다시 말해 주세요. ('+(e&&e.message||'')+')');
   }
 }
 for(const [id,lang] of [['cardRu','ru'],['cardKo','ko']]){
