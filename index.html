@@ -50,7 +50,7 @@ body.face #sideRu{transform:rotate(180deg)}
 .ln.tr{border-left-color:var(--c)}
 .ln small{display:block;font-size:11px;color:var(--soft);font-weight:600}
 .ln.last{font-size:26px;font-weight:700}
-.ln.part{color:var(--soft);font-style:italic}
+.ln.part{color:var(--ink);opacity:.75}
 .ph{color:var(--soft);font-size:18px;margin:auto 0}
 .pron{font-size:14px;font-weight:600;color:var(--rblue);margin-top:2px}
 .pron:empty{display:none}
@@ -148,26 +148,26 @@ function hangul(text){
 }
 
 // ---------- conversation log (both boxes pile up) ----------
-let lines=[];let partial=null;
+let lines=[];const partials={ko:null,ru:null};
 try{const s=JSON.parse(localStorage.getItem('privet-lines')||'[]');if(Array.isArray(s))lines=s.slice(-80)}catch(e){}
 const saveLines=()=>{try{localStorage.setItem('privet-lines',JSON.stringify(lines.slice(-80)))}catch(e){}};
 function setTag(){}
 function renderBox(lang){
   const box=$(lang==='ru'?'txtRu':'txtKo');box.textContent='';
   const items=lines.filter(l=>l[lang]);
-  if(!items.length&&!(partial&&partial.lang===lang)){const p=document.createElement('p');p.className='ph';p.textContent=lang==='ru'?'Нажмите на этот блок и говорите по-русски. Отпустите — и я переведу.':'이 칸을 누른 채로 한국어로 말하고, 손을 떼면 번역돼요.';box.append(p);return}
+  if(!items.length&&!partials[lang]){const p=document.createElement('p');p.className='ph';p.textContent=lang==='ru'?'Нажмите на этот блок и говорите по-русски. Отпустите — и я переведу.':'이 칸을 누른 채로 한국어로 말하고, 손을 떼면 번역돼요.';box.append(p);return}
   items.forEach((l,i)=>{
     const d=document.createElement('div');const own=l.from===lang;
-    d.className='ln'+(own?'':' tr')+(i===items.length-1&&!partial?' last':'');
+    d.className='ln'+(own?'':' tr')+(i===items.length-1&&!partials[lang]?' last':'');
     const who=document.createElement('small');
     who.textContent=lang==='ko'?(own?'한국어로 말함':'🇷🇺 러시아어 → 한국어'):(own?'Сказано по-русски':'🇰🇷 С корейского');
     d.append(who,document.createTextNode(l[lang]));box.append(d);
   });
-  if(partial&&partial.lang===lang){const d=document.createElement('div');d.className='ln part last';d.textContent=partial.text;box.append(d)}
+  if(partials[lang]){const d=document.createElement('div');d.className='ln part last';d.textContent=partials[lang];box.append(d)}
   box.scrollTop=box.scrollHeight;
 }
 function renderAll(){renderBox('ru');renderBox('ko')}
-function showPartial(lang,text){partial=text?{lang,text}:null;renderBox(lang)}
+function showPartial(lang,text){partials[lang]=text||null;renderBox(lang)}
 
 // ---------- translate (Google, free endpoint) ----------
 async function translate(text,from){
@@ -188,59 +188,95 @@ function speak(text,lang){
   });
 }
 
-// ---------- push to talk ----------
+// ---------- push to talk (누르고 말하기 + 실시간 번역) ----------
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null,holding=null,heard='',unlocked=false;
+let needTap=false,started=false,rec=null,active=null,tapMode=false,acc='',cur='',downAt=0,unlocked=false,liveBusy=false,liveSent='',liveTimer=null;
 function status(t){$('status').textContent=t}
-const PRESS={ko:['누르고 말하기','말하는 중… 손을 떼면 번역'],ru:['Нажмите и говорите','Говорите… отпустите для перевода']};
-function setHold(lang,on){const c=$(lang==='ru'?'cardRu':'cardKo');c.classList.toggle('hold',on);$(lang==='ru'?'pressRu':'pressKo').textContent=PRESS[lang][on?1:0]}
-function press(lang,e){
-  if(e)e.preventDefault();
+const PRESS={ko:['누르고 말하기','말하는 중… 손을 떼면 번역','말하는 중… 다시 누르면 번역'],ru:['Нажмите и говорите','Говорите… отпустите','Говорите… нажмите ещё раз']};
+function setHold(lang,mode){$(lang==='ru'?'cardRu':'cardKo').classList.toggle('hold',mode>0);$(lang==='ru'?'pressRu':'pressKo').textContent=PRESS[lang][mode]}
+const other=l=>l==='ko'?'ru':'ko';
+const spoken=()=>(acc+' '+cur).replace(/\s+/g,' ').trim();
+function startRec(lang){
+  const r=new SR();rec=r;r.lang=lang==='ru'?'ru-RU':'ko-KR';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+  r.onstart=()=>{started=true};
+  r.onresult=ev=>{let s='';for(const x of ev.results)s+=x[0].transcript;cur=s;showPartial(lang,spoken());scheduleLive(lang)};
+  r.onerror=ev=>{if((ev.error==='not-allowed'||ev.error==='service-not-allowed')&&!needTap){needTap=true;return}if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){status('마이크를 허용해 주세요. 설정 › Safari › 마이크, 그리고 설정 › Siri(또는 키보드 › 받아쓰기)를 켜 주세요.');active=null;setHold(lang,0)}};
+  r.onend=()=>{
+    if(rec!==r)return;rec=null;
+    acc=spoken();cur='';
+    if(active===lang){try{startRec(lang)}catch(x){setTimeout(()=>active===lang&&startRec(lang),200)}} // 아직 말하는 중이면 계속 듣기
+    else finish(lang);
+  };
+  r.start();
+}
+function scheduleLive(lang){ // 말하는 동안 상대방 칸에 바로바로 번역
+  if(liveTimer)return;
+  liveTimer=setTimeout(async()=>{liveTimer=null;
+    const t=spoken();if(!t||t===liveSent||liveBusy||active!==lang)return;
+    liveBusy=true;liveSent=t;
+    try{const tr=await translate(t,lang);if(active===lang)showPartial(other(lang),tr)}catch(x){}
+    liveBusy=false;if(active===lang&&spoken()!==liveSent)scheduleLive(lang);
+  },700);
+}
+function begin(lang){
   if(!SR){status('이 브라우저는 듣기를 못 해요. 아이폰은 사파리로 열어 주세요.');return}
-  if(holding)return;
   if(!unlocked){try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(x){}unlocked=true}
   try{speechSynthesis.cancel()}catch(x){}
-  try{rec&&rec.abort()}catch(x){}
-  holding=lang;heard='';setHold(lang,true);status('');
-  const r=new SR();rec=r;r.lang=lang==='ru'?'ru-RU':'ko-KR';r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
-  r.onresult=ev=>{let s='';for(const x of ev.results)s+=x[0].transcript;heard=s;if(holding===lang)showPartial(lang,s)};
-  r.onerror=ev=>{if(ev.error==='not-allowed'||ev.error==='service-not-allowed')status('마이크를 허용해 주세요. 설정 › Safari › 마이크, 그리고 설정 › Siri(또는 키보드 › 받아쓰기)를 켜 주세요.')};
-  r.onend=()=>{if(rec===r)rec=null;const t=heard.trim();setHold(lang,false);if(holding===lang)holding=null;
-    if(t)handle(t,lang);else{partial=null;renderBox(lang);status(lang==='ru'?'Ничего не услышал. Нажмите и говорите ещё раз.':'아무 말도 못 들었어요. 누른 채로 다시 말해 주세요.')}};
-  try{r.start()}catch(x){holding=null;setHold(lang,false)}
+  started=false;active=lang;tapMode=false;acc='';cur='';liveSent='';downAt=Date.now();status('');
+  setHold(lang,1);showPartial(lang,'…');
+  try{startRec(lang)}catch(x){active=null;setHold(lang,0);status('듣기를 시작하지 못했어요. 다시 눌러 주세요.')}
 }
-function release(lang){
-  if(holding!==lang)return;
-  holding=null;setHold(lang,false);
-  const r=rec;if(!r)return;
-  setTimeout(()=>{try{r.stop()}catch(x){}},350); // 마지막 말끝까지 받기
+function end(lang){
+  if(active!==lang)return;
+  active=null;tapMode=false;setHold(lang,0);
+  const r=rec;
+  if(r)setTimeout(()=>{try{r.stop()}catch(x){finish(lang)}},400); // 마지막 말끝까지 받기
+  else finish(lang);
+}
+function finish(lang){
+  const t=spoken();acc='';cur='';partials[lang]=null;
+  if(t)handle(t,lang);
+  else{partials[other(lang)]=null;renderAll();status(lang==='ru'?'Ничего не услышал. Говорите ещё раз.':'아무 말도 못 들었어요. 다시 말해 주세요.')}
 }
 async function handle(text,from){
-  partial=null;
-  const other=from==='ko'?'ru':'ko';
+  const to=other(from);
   const line={from,ko:from==='ko'?text:'',ru:from==='ru'?text:''};
   lines.push(line);
-  partial={lang:other,text:other==='ru'?'Перевожу…':'번역 중…'};renderAll();
-  $('cardRu').classList.toggle('fresh',other==='ru');$('cardKo').classList.toggle('fresh',other==='ko');
+  if(!partials[to])partials[to]=to==='ru'?'Перевожу…':'번역 중…';
+  renderAll();
+  $('cardRu').classList.toggle('fresh',to==='ru');$('cardKo').classList.toggle('fresh',to==='ko');
   try{
     const tr=await translate(text,from);
-    line[other]=tr;if(partial&&partial.lang===other)partial=null;renderAll();saveLines();
+    line[to]=tr;partials[to]=null;renderAll();saveLines();
     $('pronRu').textContent='대략 읽는 법: '+hangul(line.ru);
-    status('');
-    speak(tr,other);
+    status('');speak(tr,to);
   }catch(e){
-    if(partial&&partial.lang===other)partial=null;line[other]=other==='ru'?'(Не получилось перевести)':'(번역이 안 됐어요 — 다시 말해 주세요)';renderAll();
+    partials[to]=null;line[to]=to==='ru'?'(Не получилось перевести)':'(번역이 안 됐어요 — 다시 말해 주세요)';renderAll();
     status('인터넷 연결을 확인해 주세요.');
   }
 }
 for(const [id,lang] of [['cardRu','ru'],['cardKo','ko']]){
   const c=$(id);
-  c.addEventListener('pointerdown',e=>{c.setPointerCapture?.(e.pointerId);press(lang,e)});
-  c.addEventListener('pointerup',()=>release(lang));
-  c.addEventListener('pointercancel',()=>release(lang));
+  c.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    if(active===lang&&tapMode){end(lang);return}      // 한 번 눌러 말하기 모드: 다시 누르면 번역
+    if(active&&active!==lang)end(active);
+    if(!active)begin(lang);
+  });
+  const up=()=>{
+    if(active!==lang||tapMode)return;
+    if(!started){ // 아이폰이 누르는 순간엔 마이크를 못 켠 경우: 손 뗄 때 다시 켜고 '톡 모드'로
+      try{if(rec){rec.onend=null;rec.abort()}}catch(x){}rec=null;
+      try{startRec(lang);tapMode=true;setHold(lang,2)}catch(x){end(lang)}
+      return}
+    if(Date.now()-downAt<450&&!spoken()){tapMode=true;setHold(lang,2);return} // 짧게 톡 → 계속 듣다가 다시 누르면 번역
+    end(lang);
+  };
+  c.addEventListener('pointerup',up);
+  c.addEventListener('pointercancel',up);
   c.addEventListener('contextmenu',e=>e.preventDefault());
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&holding)release(holding)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&active)end(active)});
 if(!SR)status('아이폰은 사파리로 열어 주세요.');
 renderAll();
 }
