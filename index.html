@@ -40,8 +40,13 @@ body.face #sideRu{transform:rotate(180deg)}
 .box{flex:1;display:flex;flex-direction:column;border-radius:14px;background:var(--box);padding:10px 12px;overflow:hidden}
 .tag{font-size:12px;font-weight:600;color:var(--soft);display:flex;gap:6px;align-items:center;min-height:18px;flex-wrap:wrap}
 .tag em{font-style:normal;color:#fff;background:var(--c);border-radius:999px;padding:1px 8px}
-.txt{flex:1;overflow:hidden;font-weight:600;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;padding-top:4px}
-.txt.ph{color:var(--soft);font-weight:400}
+.txt{flex:1;overflow-y:auto;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere;padding-top:4px;display:flex;flex-direction:column;gap:8px;scroll-behavior:smooth}
+.ln{font-size:17px;font-weight:500;padding-left:10px;border-left:3px solid var(--line)}
+.ln.tr{border-left-color:var(--c)}
+.ln small{display:block;font-size:11px;color:var(--soft);font-weight:600}
+.ln.last{font-size:26px;font-weight:700}
+.ln.part{color:var(--soft);font-style:italic}
+.ph{color:var(--soft);font-size:18px;margin:auto 0}
 .pron{font-size:14px;font-weight:600;color:var(--rblue);margin-top:2px}
 .pron:empty{display:none}
 .center{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
@@ -59,6 +64,7 @@ body.live #startBtn{background:light-dark(#e4e2dc,#262830);color:var(--ink);font
   <h1>Привет 통역</h1>
   <button class="tg" id="faceBtn" aria-pressed="false">마주보기</button>
   <button class="tg" id="autoBtn" aria-pressed="true">소리로 읽기</button>
+  <button class="tg" id="clrBtn">지우기</button>
 </header>
 <main>
  <div class="side" id="sideRu">
@@ -67,7 +73,7 @@ body.live #startBtn{background:light-dark(#e4e2dc,#262830);color:var(--ink);font
     <div class="flagcol"><div class="flag" id="flagRu" role="img" aria-label="러시아 국기"></div><b>Россия</b><small>러시아어</small><div class="mic">Слушаю…</div></div>
     <div class="box">
       <div class="tag" id="tagRu">По-русски</div>
-      <div class="txt ph" id="txtRu" lang="ru">Здравствуйте! Говорите — я переведу.</div>
+      <div class="txt" id="txtRu" lang="ru"><p class="ph">Здравствуйте! Говорите — я переведу.</p></div>
       <div class="pron" id="pronRu"></div>
     </div>
   </section>
@@ -81,7 +87,7 @@ body.live #startBtn{background:light-dark(#e4e2dc,#262830);color:var(--ink);font
     <div class="flagcol"><div class="flag" id="flagKo" role="img" aria-label="대한민국 태극기"></div><b>대한민국</b><small>한국어</small><div class="mic">듣는 중…</div></div>
     <div class="box">
       <div class="tag" id="tagKo">한국어</div>
-      <div class="txt ph" id="txtKo">「대화 시작하기」를 누르고 그냥 말하세요.</div>
+      <div class="txt" id="txtKo"><p class="ph">「대화 시작하기」를 누르고 그냥 말하세요.</p></div>
     </div>
   </section>
   <p class="ttl">기원이 여자친구 '리나'를 위한 통역어플</p>
@@ -135,13 +141,27 @@ function hangul(text){
   });
 }
 
-// ---------- fit text ----------
-function fit(el){let s=el.classList.contains('ph')?20:44;el.style.fontSize=s+'px';while(s>14&&el.scrollHeight>el.clientHeight+1){s-=2;el.style.fontSize=s+'px'}}
-const refit=()=>{fit($('txtRu'));fit($('txtKo'))};
-{const ro=new ResizeObserver(refit);ro.observe($('cardRu'));ro.observe($('cardKo'))}
-
-function setTag(id,badge,text){const t=$(id);t.textContent='';if(badge){const e=document.createElement('em');e.textContent=badge;t.append(e)}t.append(document.createTextNode(text))}
-function showLine(lang,text,ph){const el=$(lang==='ru'?'txtRu':'txtKo');el.textContent=text;el.classList.toggle('ph',!!ph);fit(el)}
+// ---------- conversation log (both boxes pile up) ----------
+let lines=[];let partial=null;
+try{const s=JSON.parse(localStorage.getItem('privet-lines')||'[]');if(Array.isArray(s))lines=s.slice(-80)}catch(e){}
+const saveLines=()=>{try{localStorage.setItem('privet-lines',JSON.stringify(lines.slice(-80)))}catch(e){}};
+function setTag(){}
+function renderBox(lang){
+  const box=$(lang==='ru'?'txtRu':'txtKo');box.textContent='';
+  const items=lines.filter(l=>l[lang]);
+  if(!items.length&&!(partial&&partial.lang===lang)){const p=document.createElement('p');p.className='ph';p.textContent=lang==='ru'?'Здравствуйте! Говорите — я переведу.':'「대화 시작하기」를 누르고 그냥 말하세요.';box.append(p);return}
+  items.forEach((l,i)=>{
+    const d=document.createElement('div');const own=l.from===lang;
+    d.className='ln'+(own?'':' tr')+(i===items.length-1&&!partial?' last':'');
+    const who=document.createElement('small');
+    who.textContent=lang==='ko'?(own?'한국어로 말함':'🇷🇺 러시아어 → 한국어'):(own?'Сказано по-русски':'🇰🇷 С корейского');
+    d.append(who,document.createTextNode(l[lang]));box.append(d);
+  });
+  if(partial&&partial.lang===lang){const d=document.createElement('div');d.className='ln part last';d.textContent=partial.text;box.append(d)}
+  box.scrollTop=box.scrollHeight;
+}
+function renderAll(){renderBox('ru');renderBox('ko')}
+function showPartial(lang,text){partial=text?{lang,text}:null;renderBox(lang)}
 
 // ---------- translate (Google, free endpoint) ----------
 async function translate(text,from){
@@ -173,29 +193,27 @@ function listen(){
   try{rec&&rec.abort()}catch(e){}
   rec=new SR();rec.lang=turn==='ru'?'ru-RU':'ko-KR';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
   heard='';const myTurn=turn;
-  rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;heard=s;showLine(myTurn,s);setTag(myTurn==='ru'?'tagRu':'tagKo','말하는 중',myTurn==='ru'?' По-русски':' 한국어')};
+  rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;heard=s;showPartial(myTurn,s)};
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){live=false;document.body.classList.remove('live');$('startBtn').lastChild.textContent='대화 시작하기';status('마이크를 허용해 주세요. 설정 › Safari › 마이크, 그리고 설정 › Siri(또는 키보드 › 받아쓰기)를 켜 주세요.');mark()}};
   rec.onend=()=>{rec=null;if(!live)return;const t=heard.trim();if(t)handle(t,myTurn);else setTimeout(listen,150)};
   try{rec.start();mark();status(turn==='ru'?'Говорите по-русски…':'한국어로 말씀하세요…')}catch(e){setTimeout(listen,400)}
 }
 async function handle(text,from){
-  busy=true;mark();
+  busy=true;mark();partial=null;
   const other=from==='ko'?'ru':'ko';
-  showLine(from,text);
-  setTag(from==='ru'?'tagRu':'tagKo','말한 내용',from==='ru'?' По-русски':' 한국어');
-  showLine(other,other==='ru'?'Перевожу…':'번역 중…',true);
+  const line={from,ko:from==='ko'?text:'',ru:from==='ru'?text:''};
+  lines.push(line);
+  partial={lang:other,text:other==='ru'?'Перевожу…':'번역 중…'};renderAll();
   $('cardRu').classList.toggle('fresh',other==='ru');$('cardKo').classList.toggle('fresh',other==='ko');
-  status('번역 중… · Перевожу…');
   try{
     const tr=await translate(text,from);
-    showLine(other,tr);
-    setTag(other==='ru'?'tagRu':'tagKo','번역됨',other==='ru'?' 한국어 → 러시아어':' 러시아어 → 한국어');
-    $('pronRu').textContent='대략 읽는 법: '+hangul(other==='ru'?tr:text);
+    line[other]=tr;partial=null;renderAll();saveLines();
+    $('pronRu').textContent='대략 읽는 법: '+hangul(line.ru);
     status('');
     await speak(tr,other);
     turn=other;
   }catch(e){
-    showLine(other,other==='ru'?'Не получилось. Повторите, пожалуйста.':'번역이 안 됐어요. 다시 말해 주세요.',true);
+    partial=null;line[other]=other==='ru'?'(Не получилось перевести)':'(번역이 안 됐어요 — 다시 말해 주세요)';renderAll();
     status('인터넷 연결을 확인해 주세요.');
   }
   busy=false;listen();
@@ -208,16 +226,16 @@ $('startBtn').onclick=()=>{
   $('startBtn').lastChild.textContent=live?'대화 멈추기':'대화 시작하기';
   if(live){
     try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}
-    showLine('ko','말씀하세요. 러시아어로 바꿔 드릴게요.',true);showLine('ru','Говорите — я переведу на корейский.',true);
     listen();
   }else{try{rec&&rec.abort()}catch(e){}speechSynthesis.cancel();status('');mark()}
 };
 for(const id of ['cardRu','cardKo'])$(id).onclick=()=>{turn=$(id).dataset.lang;if(live&&!busy){listen()}mark()};
+$('clrBtn').onclick=e=>{e.stopPropagation();lines=[];partial=null;saveLines();$('pronRu').textContent='';renderAll()};
 $('faceBtn').onclick=e=>{const on=document.body.classList.toggle('face');e.currentTarget.setAttribute('aria-pressed',on)};
 $('autoBtn').onclick=e=>{readAloud=!readAloud;e.currentTarget.setAttribute('aria-pressed',readAloud);try{localStorage.setItem('privet-read',readAloud?'1':'0')}catch(x){}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&live){try{rec&&rec.abort()}catch(e){}}else if(live)listen()});
 if(!SR)status('아이폰은 사파리로 열어 주세요.');
-refit();
+renderAll();
 }
 </script>
 </body>
